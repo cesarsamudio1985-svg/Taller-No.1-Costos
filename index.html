@@ -1,0 +1,506 @@
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Análisis Interactivo de Costos de Construcción</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutral -->
+    <!-- Application Structure Plan: Se mantiene la estructura de panel de control (dashboard) de una sola página por su efectividad para el análisis dinámico. La arquitectura actualizada es: 1) Resumen de KPIs que ahora distingue entre tiempo real y días facturados. 2) Control interactivo para el "Valor del Jornal". 3) Navegación por pestañas para cada actividad (Replanteo, Excavación, Acero, Materiales) y Visualizaciones. La principal actualización es la lógica de negocio que aplica la regla de "pagar el día completo", lo que hace la herramienta más precisa. Esta estructura sigue siendo la óptima porque facilita la comparación y el análisis "what-if" bajo las nuevas condiciones del informe. -->
+    <!-- Visualization & Content Choices: 1. Resumen de KPIs (HTML/CSS): Informar -> Tarjetas de datos clave -> Muestra totales, ahora con la distinción entre tiempo de trabajo y tiempo pagado y costo de materiales. 2. Análisis por Actividad (HTML/CSS): Organizar -> Pestañas -> Clic para cambiar de vista -> Se actualiza el contenido de materiales y la lógica de costo de M.O. para reflejar el pago de día completo. 3. Costos de Mano de Obra (Gráfico de Donut - Chart.js/Canvas): Comparar -> Gráfico de Donut -> Interactivo (actualizado) -> Muestra la nueva proporción de costos, que ahora es equitativa debido a la regla de pago. 4. Comparación de Costos (Gráfico de Barras Agrupado - Chart.js/Canvas): Comparar -> Gráfico de Barras -> Interactivo (actualizado) -> Muestra el costo de mano de obra vs. el costo de materiales para cada actividad. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f9f7f3; /* Warm neutral background */
+            color: #4a4a4a;
+        }
+        .tab-active {
+            color: #a58d57;
+            background-color: #ffffff;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        .card {
+            background-color: #ffffff;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 350px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-6 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-[#4a4a4a]">Análisis Interactivo de Costos de Construcción</h1>
+            <p class="text-lg text-gray-600 mt-2">Basado en el Taller Sumativo de Costos (Versión Actualizada)</p>
+        </header>
+
+        <main>
+            <section id="summary" class="mb-8 p-6 card">
+                <h2 class="text-2xl font-bold text-center mb-6">Resumen General del Proyecto</h2>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6 text-center">
+                    <div class="p-4 bg-gray-50 rounded-lg">
+                        <h3 class="text-lg font-semibold text-gray-700">Costo Mano de Obra</h3>
+                        <p id="total-mo-cost" class="text-3xl font-bold text-[#a58d57] mt-2">$0.00</p>
+                    </div>
+                    <div class="p-4 bg-gray-50 rounded-lg">
+                        <h3 class="text-lg font-semibold text-gray-700">Costo de Materiales</h3>
+                        <p id="total-material-cost" class="text-3xl font-bold text-[#a58d57] mt-2">$0.00</p>
+                    </div>
+                    <div class="p-4 bg-gray-50 rounded-lg">
+                        <h3 class="text-lg font-semibold text-gray-700">Tiempo de Mano de Obra</h3>
+                        <p id="total-mo-time" class="text-3xl font-bold text-[#a58d57] mt-2">0 Días</p>
+                        <span class="text-xs text-gray-500">(Calculados vs. Facturados)</span>
+                    </div>
+                    <div class="p-4 bg-gray-50 rounded-lg">
+                        <h3 class="text-lg font-semibold text-gray-700">Costo Total del Proyecto</h3>
+                        <p id="total-project-cost" class="text-3xl font-bold text-[#a58d57] mt-2">$0.00</p>
+                        <span class="text-xs text-gray-500">(M.O. + Materiales)</span>
+                    </div>
+                </div>
+            </section>
+            
+            <section id="interactive-controls" class="mb-8 p-6 card">
+                 <div class="flex flex-col md:flex-row items-center justify-center gap-4">
+                    <label for="jornal-input" class="text-xl font-semibold">Valor del Jornal (Diario): $</label>
+                    <input type="number" id="jornal-input" value="84.40" step="0.01" class="w-40 text-xl font-bold p-2 border-2 border-gray-300 rounded-lg focus:ring-[#a58d57] focus:border-[#a58d57] text-center">
+                </div>
+                <p class="text-center text-gray-500 mt-2">Ajusta este valor para recalcular dinámicamente todos los costos de mano de obra.</p>
+            </section>
+
+            <div class="bg-gray-100 rounded-xl p-2 mb-6 shadow-inner">
+                <nav class="flex flex-wrap justify-center gap-2" aria-label="Tabs">
+                    <button data-tab="replanteo" class="tab-button whitespace-nowrap py-2 px-4 font-bold text-base md:text-lg text-gray-600 hover:bg-white hover:shadow-sm hover:text-[#a58d57] rounded-lg transition-all duration-300 tab-active">
+                        Replanteo
+                    </button>
+                    <button data-tab="excavacion" class="tab-button whitespace-nowrap py-2 px-4 font-bold text-base md:text-lg text-gray-600 hover:bg-white hover:shadow-sm hover:text-[#a58d57] rounded-lg transition-all duration-300">
+                        Excavación
+                    </button>
+                    <button data-tab="acero" class="tab-button whitespace-nowrap py-2 px-4 font-bold text-base md:text-lg text-gray-600 hover:bg-white hover:shadow-sm hover:text-[#a58d57] rounded-lg transition-all duration-300">
+                        Acero
+                    </button>
+                    <button data-tab="materiales" class="tab-button whitespace-nowrap py-2 px-4 font-bold text-base md:text-lg text-gray-600 hover:bg-white hover:shadow-sm hover:text-[#a58d57] rounded-lg transition-all duration-300">
+                        Costo de Materiales
+                    </button>
+                     <button data-tab="visualizacion" class="tab-button whitespace-nowrap py-2 px-4 font-bold text-base md:text-lg text-gray-600 hover:bg-white hover:shadow-sm hover:text-[#a58d57] rounded-lg transition-all duration-300">
+                        Visualización
+                    </button>
+                </nav>
+            </div>
+
+            <div id="tab-content">
+                <section id="replanteo" class="tab-pane active-pane card p-6">
+                    <h2 class="text-2xl font-bold mb-4">1. Análisis de Costos: Replanteo</h2>
+                    <p class="mb-6 text-gray-600">Esta sección detalla los recursos necesarios para marcar en el terreno las dimensiones de la cimentación. Se desglosan los materiales y la mano de obra, aplicando la regla de que cualquier fracción de día de trabajo se paga como una jornada completa.</p>
+                    <div class="grid md:grid-cols-2 gap-6">
+                        <div>
+                            <h3 class="text-xl font-semibold mb-3">A. Materiales (Cantidad)</h3>
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full bg-white border border-gray-200">
+                                    <thead class="bg-gray-50">
+                                        <tr>
+                                            <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Material</th>
+                                            <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Cantidad Requerida</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-200">
+                                        <tr><td class="px-4 py-2 font-medium">Estacas</td><td class="px-4 py-2">7 m / 23'</td></tr>
+                                        <tr><td class="px-4 py-2 font-medium">Reglas</td><td class="px-4 py-2">5 m / 17'</td></tr>
+                                        <tr><td class="px-4 py-2 font-medium">Hilos y Clavos</td><td class="px-4 py-2">1 Hilo y 3 lbs clavos 2 1/2"</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="mt-4 p-3 bg-gray-50 rounded-lg text-sm">
+                                <p class="font-semibold">Cálculo de piezas comerciales:</p>
+                                <ul class="list-disc list-inside ml-2 mt-1">
+                                    <li><span class="font-semibold">Estacas:</span> 23 pies / 8 pies/pieza = 3 estacas de 2"x2"x8'.</li>
+                                    <li><span class="font-semibold">Reglas:</span> 17 pies / 10 pies/pieza = 2 reglas de 1"x4"x10'.</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-semibold mb-3">B. Mano de Obra</h3>
+                            <ul class="space-y-3">
+                                <li><span class="font-semibold">Tiempo de Trabajo Real:</span> <span id="replanteo-time">0.5</span> Días (4 horas)</li>
+                                <li><span class="font-semibold">Días a Facturar:</span> 1 Día <span class="text-xs text-gray-500">(se paga día completo)</span></li>
+                                <li class="text-2xl font-bold mt-4">Costo M.O.: <span id="replanteo-cost" class="text-[#a58d57]">$0.00</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+                
+                <section id="excavacion" class="tab-pane hidden card p-6">
+                    <h2 class="text-2xl font-bold mb-4">2. Análisis de Costos: Excavación</h2>
+                    <p class="mb-6 text-gray-600">Aquí se calcula el volumen de tierra a mover y el costo asociado de mano de obra. El rendimiento del personal es el factor clave para determinar el tiempo y costo total de esta fase, que requiere una jornada completa de trabajo.</p>
+                     <div class="grid md:grid-cols-2 gap-6">
+                        <div>
+                            <h3 class="text-xl font-semibold mb-3">A. Cantidad de Obra</h3>
+                            <ul class="space-y-3">
+                                <li><span class="font-semibold">Longitud total:</span> 28 m</li>
+                                <li><span class="font-semibold">Dimensiones:</span> 0.6 m (ancho) x 0.3 m (profundidad)</li>
+                                <li class="text-2xl font-bold mt-4">Volumen a Excavar: <span class="text-[#a58d57]">5.04 m³</span></li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-semibold mb-3">B. Mano de Obra</h3>
+                            <ul class="space-y-3">
+                                <li><span class="font-semibold">Tiempo de Trabajo Real:</span> <span id="excavacion-time">0.98</span> Días</li>
+                                <li><span class="font-semibold">Días a Facturar:</span> 1 Día</li>
+                                <li class="text-2xl font-bold mt-4">Costo M.O.: <span id="excavacion-cost" class="text-[#a58d57]">$0.00</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="acero" class="tab-pane hidden card p-6">
+                     <h2 class="text-2xl font-bold mb-4">3. Análisis de Costos: Acero de Refuerzo</h2>
+                     <p class="mb-6 text-gray-600">Esta sección cubre el cálculo de la cantidad de acero y el costo de mano de obra para su habilitación y colocación. Al igual que en el replanteo, aunque el trabajo es breve, se factura la jornada completa de trabajo.</p>
+                     <div class="grid md:grid-cols-2 gap-6">
+                        <div>
+                            <h3 class="text-xl font-semibold mb-3">A. Materiales (Cantidad)</h3>
+                             <div class="overflow-x-auto">
+                                <table class="min-w-full bg-white border border-gray-200">
+                                    <thead class="bg-gray-50">
+                                        <tr>
+                                            <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Tipo de Acero</th>
+                                            <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Cantidad</th>
+                                            <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Peso Estimado</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-200">
+                                        <tr><td class="px-4 py-2 font-medium">Varilla #4 (Principal)</td><td class="px-4 py-2">7 barras</td><td class="px-4 py-2">140 lbs</td></tr>
+                                        <tr><td class="px-4 py-2 font-medium">Varilla #3 (Estribos)</td><td class="px-4 py-2">5 barras</td><td class="px-4 py-2">55 lbs</td></tr>
+                                        <tr class="bg-gray-50 font-bold"><td class="px-4 py-2">TOTAL</td><td class="px-4 py-2">12 barras</td><td class="px-4 py-2">195 lbs</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-semibold mb-3">B. Mano de Obra</h3>
+                             <ul class="space-y-3">
+                                <li><span class="font-semibold">Tiempo de Trabajo Real:</span> <span id="acero-time">0.27</span> Días (Aprox. 2 horas)</li>
+                                <li><span class="font-semibold">Días a Facturar:</span> 1 Día <span class="text-xs text-gray-500">(se paga día completo)</span></li>
+                                <li class="text-2xl font-bold mt-4">Costo M.O.: <span id="acero-cost" class="text-[#a58d57]">$0.00</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+                
+                <section id="materiales" class="tab-pane hidden card p-6">
+                    <h2 class="text-2xl font-bold mb-4">4. Análisis de Costos: Materiales</h2>
+                    <p class="mb-6 text-gray-600">Desglose detallado del costo de los materiales de construcción utilizados en las fases de replanteo y acero de refuerzo.</p>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full bg-white border border-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Material</th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Cantidad</th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Precio Unitario</th>
+                                    <th class="px-4 py-2 text-left text-sm font-semibold text-gray-600">Costo Total</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-200">
+                                <tr>
+                                    <td class="px-4 py-2 font-medium">Estacas</td>
+                                    <td class="px-4 py-2">3</td>
+                                    <td class="px-4 py-2">$4.25</td>
+                                    <td class="px-4 py-2">$12.75</td>
+                                </tr>
+                                <tr>
+                                    <td class="px-4 py-2 font-medium">Reglas</td>
+                                    <td class="px-4 py-2">2</td>
+                                    <td class="px-4 py-2">$5.35</td>
+                                    <td class="px-4 py-2">$10.70</td>
+                                </tr>
+                                 <tr>
+                                    <td class="px-4 py-2 font-medium">Varilla #4</td>
+                                    <td class="px-4 py-2">7</td>
+                                    <td class="px-4 py-2">$6.95</td>
+                                    <td class="px-4 py-2">$48.65</td>
+                                </tr>
+                                 <tr>
+                                    <td class="px-4 py-2 font-medium">Varilla #3</td>
+                                    <td class="px-4 py-2">5</td>
+                                    <td class="px-4 py-2">$3.95</td>
+                                    <td class="px-4 py-2">$19.75</td>
+                                </tr>
+                                <tr>
+                                    <td class="px-4 py-2 font-medium">Hilo de Albañil</td>
+                                    <td class="px-4 py-2">1</td>
+                                    <td class="px-4 py-2">$6.95</td>
+                                    <td class="px-4 py-2">$6.95</td>
+                                </tr>
+                                <tr>
+                                    <td class="px-4 py-2 font-medium">Clavos 2 1/2" (libra)</td>
+                                    <td class="px-4 py-2">3</td>
+                                    <td class="px-4 py-2">$1.50</td>
+                                    <td class="px-4 py-2">$4.50</td>
+                                </tr>
+                                <tr>
+                                    <td class="px-4 py-2 font-medium">Alambre Dulce (libra)</td>
+                                    <td class="px-4 py-2">3</td>
+                                    <td class="px-4 py-2">$1.60</td>
+                                    <td class="px-4 py-2">$4.80</td>
+                                </tr>
+                            </tbody>
+                            <tfoot class="bg-gray-100">
+                                <tr>
+                                    <td colspan="3" class="px-4 py-3 text-right font-bold text-lg">Costo Total de Materiales</td>
+                                    <td id="material-total-footer" class="px-4 py-3 font-bold text-lg text-[#a58d57]">$0.00</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </section>
+
+                <section id="visualizacion" class="tab-pane hidden card p-6">
+                    <h2 class="text-2xl font-bold mb-4">Visualización de Datos</h2>
+                    <p class="mb-6 text-gray-600">Los gráficos comparan la distribución de costos. Se puede observar que, aunque los tiempos de trabajo varían, la política de pago de "día completo" iguala el costo de mano de obra para cada actividad.</p>
+                    <div class="grid md:grid-cols-2 gap-8 mt-6">
+                        <div>
+                            <h3 class="text-xl font-semibold text-center mb-4">Distribución del Costo de Mano de Obra</h3>
+                            <div class="chart-container">
+                                <canvas id="costoManoObraChart"></canvas>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-semibold text-center mb-4">Comparación de Costos por Actividad</h3>
+                            <div class="chart-container">
+                                <canvas id="costosComparativosChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Data for labor calculations
+            const laborData = {
+                replanteo: { calculatedTime: 0.5, billedDays: 0, cost: 0 },
+                excavacion: { calculatedTime: 5.04 / 5.134, billedDays: 0, cost: 0 },
+                acero: { calculatedTime: 195 / 732, billedDays: 0, cost: 0 } 
+            };
+            
+            // Data for material costs grouped by activity
+            const materialDataByActivity = {
+                replanteo: [
+                    { name: 'Estacas', quantity: 3, price: 4.25 },
+                    { name: 'Reglas', quantity: 2, price: 5.35 },
+                    { name: 'Hilo de Albañil', quantity: 1, price: 6.95 },
+                    { name: 'Clavos 2 1/2" (libra)', quantity: 3, price: 1.50 },
+                ],
+                excavacion: [],
+                acero: [
+                    { name: 'Varilla #4', quantity: 7, price: 6.95 },
+                    { name: 'Varilla #3', quantity: 5, price: 3.95 },
+                    { name: 'Alambre Dulce (libra)', quantity: 3, price: 1.60 },
+                ]
+            };
+
+            const jornalInput = document.getElementById('jornal-input');
+            
+            // Display initial times
+            document.getElementById('replanteo-time').textContent = laborData.replanteo.calculatedTime.toFixed(2);
+            document.getElementById('excavacion-time').textContent = laborData.excavacion.calculatedTime.toFixed(2);
+            document.getElementById('acero-time').textContent = laborData.acero.calculatedTime.toFixed(2);
+            
+            // Get elements for updating costs
+            const replanteoCostEl = document.getElementById('replanteo-cost');
+            const excavacionCostEl = document.getElementById('excavacion-cost');
+            const aceroCostEl = document.getElementById('acero-cost');
+
+            // Get elements for summary
+            const totalMoCostEl = document.getElementById('total-mo-cost');
+            const totalMaterialCostEl = document.getElementById('total-material-cost');
+            const totalMoTimeEl = document.getElementById('total-mo-time');
+            const totalProjectCostEl = document.getElementById('total-project-cost');
+            const materialTotalFooterEl = document.getElementById('material-total-footer');
+            
+            let costoChart, costosComparativosChart;
+
+            function formatCurrency(value) {
+                return new Intl.NumberFormat('es-PA', { style: 'currency', currency: 'PAB' }).format(value);
+            }
+
+            function updateCalculations() {
+                const jornalDiario = parseFloat(jornalInput.value) || 0;
+                
+                // 1. Calculate Labor Costs
+                let totalMoCost = 0;
+                Object.keys(laborData).forEach(key => {
+                    laborData[key].billedDays = Math.ceil(laborData[key].calculatedTime);
+                    laborData[key].cost = laborData[key].billedDays * jornalDiario;
+                    totalMoCost += laborData[key].cost;
+                });
+                
+                // Update labor cost displays
+                replanteoCostEl.textContent = formatCurrency(laborData.replanteo.cost);
+                excavacionCostEl.textContent = formatCurrency(laborData.excavacion.cost);
+                aceroCostEl.textContent = formatCurrency(laborData.acero.cost);
+
+                // 2. Calculate Material Costs per Activity
+                const activityMaterialCosts = {};
+                let totalMaterialCost = 0;
+                for (const activity in materialDataByActivity) {
+                    const cost = materialDataByActivity[activity].reduce((total, item) => total + (item.quantity * item.price), 0);
+                    activityMaterialCosts[activity] = cost;
+                    totalMaterialCost += cost;
+                }
+
+                // 3. Calculate Totals
+                const totalCalculatedTime = laborData.replanteo.calculatedTime + laborData.excavacion.calculatedTime + laborData.acero.calculatedTime;
+                const totalBilledDays = laborData.replanteo.billedDays + laborData.excavacion.billedDays + laborData.acero.billedDays;
+                const grandTotal = totalMoCost + totalMaterialCost;
+
+                // 4. Update Summary Display
+                totalMoCostEl.textContent = formatCurrency(totalMoCost);
+                totalMaterialCostEl.textContent = formatCurrency(totalMaterialCost);
+                materialTotalFooterEl.textContent = formatCurrency(totalMaterialCost);
+                totalMoTimeEl.innerHTML = `${totalCalculatedTime.toFixed(2)} <span class="text-lg text-gray-600">/ ${totalBilledDays} Fact.</span>`;
+                totalProjectCostEl.textContent = formatCurrency(grandTotal);
+
+                updateCharts(activityMaterialCosts);
+            }
+            
+            function createCharts() {
+                const costCtx = document.getElementById('costoManoObraChart').getContext('2d');
+                costoChart = new Chart(costCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Replanteo', 'Excavación', 'Acero de Refuerzo'],
+                        datasets: [{
+                            label: 'Costo de Mano de Obra',
+                            data: [],
+                            backgroundColor: ['#d1c4a9', '#a58d57', '#7a6a4f'],
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: 'bottom' },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.label || '';
+                                        if (label) { label += ': '; }
+                                        if (context.parsed !== null) { label += formatCurrency(context.parsed); }
+                                        return label;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                const comparisonCtx = document.getElementById('costosComparativosChart').getContext('2d');
+                costosComparativosChart = new Chart(comparisonCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: ['Replanteo', 'Excavación', 'Acero de Refuerzo'],
+                        datasets: [{
+                            label: 'Costo Mano de Obra',
+                            data: [],
+                            backgroundColor: '#a58d57',
+                            borderColor: '#7a6a4f',
+                            borderWidth: 1
+                        }, {
+                            label: 'Costo Materiales',
+                            data: [],
+                            backgroundColor: '#d1c4a9',
+                            borderColor: '#a58d57',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: 'bottom' },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.dataset.label || '';
+                                        if (label) { label += ': '; }
+                                        if (context.parsed.y !== null) { label += formatCurrency(context.parsed.y); }
+                                        return label;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                           y: {
+                                beginAtZero: true,
+                                title: { display: true, text: 'Costo (PAB)' }
+                            }
+                        }
+                    }
+                });
+            }
+
+            function updateCharts(activityMaterialCosts) {
+                if (costoChart) {
+                    costoChart.data.datasets[0].data = [laborData.replanteo.cost, laborData.excavacion.cost, laborData.acero.cost];
+                    costoChart.update();
+                }
+                if (costosComparativosChart && activityMaterialCosts) {
+                    costosComparativosChart.data.datasets[0].data = [laborData.replanteo.cost, laborData.excavacion.cost, laborData.acero.cost];
+                    costosComparativosChart.data.datasets[1].data = [activityMaterialCosts.replanteo, activityMaterialCosts.excavacion, activityMaterialCosts.acero];
+                    costosComparativosChart.update();
+                }
+            }
+
+            jornalInput.addEventListener('input', updateCalculations);
+
+            // Tab functionality
+            const tabs = document.querySelectorAll('.tab-button');
+            const panes = document.querySelectorAll('.tab-pane');
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    tabs.forEach(t => t.classList.remove('tab-active'));
+                    tab.classList.add('tab-active');
+
+                    panes.forEach(pane => {
+                        pane.classList.add('hidden');
+                        pane.classList.remove('active-pane');
+                    });
+                    
+                    const activePane = document.getElementById(tab.dataset.tab);
+                    activePane.classList.remove('hidden');
+                    activePane.classList.add('active-pane');
+                });
+            });
+
+            // Initial setup
+            createCharts();
+            updateCalculations();
+        });
+    </script>
+</body>
+</html>
